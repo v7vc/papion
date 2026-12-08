@@ -1,0 +1,39 @@
+name: Build Papion Windows
+on: workflow_dispatch
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip source
+        working-directory: .
+        shell: pwsh
+        run: Expand-Archive -Path papion-source.zip -DestinationPath src
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+      - name: Download sing-box and wintun
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          $v = "1.11.15"
+          Invoke-WebRequest "https://github.com/SagerNet/sing-box/releases/download/v$v/sing-box-$v-windows-amd64.zip" -OutFile sb.zip
+          Expand-Archive sb.zip -DestinationPath sb
+          Copy-Item "sb/sing-box-$v-windows-amd64/*" bin -Recurse -Force
+          Invoke-WebRequest "https://www.wintun.net/builds/wintun-0.14.1.zip" -OutFile wintun.zip
+          Expand-Archive wintun.zip -DestinationPath wt
+          Copy-Item wt/wintun/bin/amd64/wintun.dll bin/
+      - run: python fetch_icons.py
+      - run: python make_icon.py
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - run: pyinstaller --noconfirm --onefile --noconsole --uac-admin --name Papion --icon assets/icon.ico --add-data "bin;bin" --add-data "assets/icons;assets/icons" main.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Papion-windows
+          path: src/dist/Papion.exe
