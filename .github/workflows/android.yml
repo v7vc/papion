@@ -4,13 +4,9 @@ on: workflow_dispatch
 jobs:
   apk:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: src
     steps:
       - uses: actions/checkout@v4
       - name: Unzip source
-        working-directory: .
         run: unzip -q papion-android-source.zip -d src
       - uses: actions/setup-java@v4
         with:
@@ -20,19 +16,9 @@ jobs:
         with:
           channel: stable
           cache: true
-      - run: python3 tools/fetch_icons.py
-      - name: Create the Android project
-        run: |
-          flutter create --platforms=android --org app.papion --project-name papion build_app
-          rm -rf build_app/lib build_app/test
-          cp -r lib assets pubspec.yaml build_app/
-      - run: python3 tools/patch_android.py build_app
-      - name: Build APKs
-        working-directory: src/build_app
-        run: |
-          flutter pub get
-          dart run flutter_launcher_icons
-          flutter build apk --release --split-per-abi --no-shrink
+      - name: Build
+        working-directory: src
+        run: bash ci/build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Papion-apk
