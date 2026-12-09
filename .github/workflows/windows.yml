@@ -1,62 +1,89 @@
-name: Build Papion
+name: Build Papion Windows
 
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
-
-env:
-  SINGBOX_VERSION: "1.13.19"   # new-style DNS config works on 1.12 - 1.14
+    paths:
+      - "papion-source*.zip"
+      - ".github/workflows/windows.yml"
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - name: List files
+        shell: pwsh
+        run: Get-ChildItem
+
+      - name: Unzip source
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Filter "papion-source*.zip" | Select-Object -First 1
+          if (-not $zip) { throw "papion-source.zip was not found in the repo root" }
+          Expand-Archive -Path $zip.FullName -DestinationPath src -Force
+          Get-ChildItem src
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install Python packages
-        run: pip install -r requirements.txt pyinstaller
-
-      - name: Icons and logo
-        run: |
-          python fetch_icons.py
-          python make_icon.py
+      - name: Build
+        shell: pwsh
+        working-directory: src
         env:
-          QT_QPA_PLATFORM: offscreen
+          GH_TOKEN: ${{ github.token }}
+        run: ./ci/build.ps1
 
-      - name: Download cores (sing-box, Xray, wintun)
-        shell: bash
-        run: |
-          mkdir -p bin tmp
-          curl -fL -o tmp/sb.zip "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-windows-amd64.zip"
-          unzip -q -o tmp/sb.zip -d tmp/sb
-          cp -r tmp/sb/*/* bin/
-          curl -fL -o tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-windows-64.zip"
-          unzip -q -o tmp/xray.zip -d tmp/xray
-          cp tmp/xray/xray.exe bin/
-          cp tmp/xray/geoip.dat tmp/xray/geosite.dat bin/ 2>/dev/null || true
-          curl -fL -o tmp/wintun.zip "https://www.wintun.net/builds/wintun-0.14.1.zip" && \
-            unzip -q -o tmp/wintun.zip -d tmp/wintun && cp tmp/wintun/wintun/bin/amd64/wintun.dll bin/ || echo "::warning::wintun.dll not downloaded"
-          ls -la bin
-
-      - name: Build exe (asks for administrator rights)
-        run: >
-          pyinstaller --noconfirm --onefile --windowed --uac-admin
-          --name Papion --icon assets/icon.ico
-          --add-data "assets;assets" --add-data "bin;bin"
-          main.py
-
-      - uses: actions/upload-artifact@v4
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
         with:
           name: Papion-windows
-          path: dist/Papion.exe
+          path: src/dist/Papion.exename: Build Papion Windows
 
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "papion-source*.zip"
+      - ".github/workflows/windows.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: List files
+        shell: pwsh
+        run: Get-ChildItem
+
+      - name: Unzip source
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Filter "papion-source*.zip" | Select-Object -First 1
+          if (-not $zip) { throw "papion-source.zip was not found in the repo root" }
+          Expand-Archive -Path $zip.FullName -DestinationPath src -Force
+          Get-ChildItem src
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          files: dist/Papion.exe
+          python-version: "3.12"
+
+      - name: Build
+        shell: pwsh
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./ci/build.ps1
+
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: Papion-windows
+          path: src/dist/Papion.exe
