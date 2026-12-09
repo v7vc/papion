@@ -4,129 +4,21 @@ on: workflow_dispatch
 jobs:
   build:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: src
     steps:
       - uses: actions/checkout@v4
-
-      # آگهی: سورس ممکن است به‌صورت فایل‌های باز در ریشه‌ی ریپو باشد یا zip
-      - name: Stage source
-        working-directory: .
+      - name: Unzip source
         shell: pwsh
-        run: |
-          if (Test-Path main.py) {
-            # سورس مستقیماً پوش شده — از همان استفاده کن
-            New-Item -ItemType Directory -Force src | Out-Null
-            $exclude = @('.git', 'src', '.github', 'papion-source.zip')
-            Get-ChildItem -Force |
-              Where-Object { $exclude -notcontains $_.Name } |
-              Copy-Item -Destination src -Recurse -Force
-          } elseif (Test-Path papion-source.zip) {
-            Expand-Archive -Path papion-source.zip -DestinationPath src -Force
-          } else {
-            throw "نه main.py در ریشه هست و نه papion-source.zip — سورس را پوش کنید."
-          }
-          Get-ChildItem src | Select-Object Name
-
+        run: Expand-Archive -Path papion-source.zip -DestinationPath src
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
-      - name: Install deps
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
-
-      # دروازه‌ی سریع: اگر کدی که جایگذاری شده سینتکس/ایمپورت خطا داشته باشد
-      # همین‌جا با پیام واضح fail می‌شود نه داخل pyinstaller
-      - name: Syntax & import check
-        run: |
-          python -m compileall -q . || exit 1
-          $env:QT_QPA_PLATFORM = "offscreen"
-          python -c "import papion.ui, papion.core, papion.links, papion.store; print('imports OK')"
-
-      - name: Download sing-box (latest) and wintun
-        working-directory: src
+      - name: Build
         shell: pwsh
-        run: |
-          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-          New-Item -ItemType Directory -Force bin | Out-Null
-
-          # نسخه‌ی sing-box را خودکار از GitHub API بگیر؛ اگر API در دسترس نبود از fallback
-          $v = $null
-          for ($i = 1; $i -le 3; $i++) {
-            try {
-              $rel = Invoke-RestMethod "https://api.github.com/repos/SagerNet/sing-box/releases/latest" -TimeoutSec 30
-              $v = $rel.tag_name.TrimStart('v')
-              break
-            } catch {
-              Write-Host "sing-box version resolve attempt $i failed: $($_.Exception.Message)"
-              Start-Sleep -Seconds 5
-            }
-          }
-          if (-not $v) { $v = "1.11.15" }
-          Write-Host "Using sing-box $v"
-
-          for ($i = 1; $i -le 3; $i++) {
-            try {
-              Invoke-WebRequest "https://github.com/SagerNet/sing-box/releases/download/v$v/sing-box-$v-windows-amd64.zip" `
-                -OutFile sb.zip -TimeoutSec 120
-              break
-            } catch {
-              Write-Host "sing-box download attempt $i failed"
-              Start-Sleep -Seconds 5
-              if ($i -eq 3) { throw }
-            }
-          }
-          Expand-Archive sb.zip -DestinationPath sb -Force
-          Copy-Item "sb/sing-box-$v-windows-amd64/*" bin -Recurse -Force
-
-          for ($i = 1; $i -le 3; $i++) {
-            try {
-              Invoke-WebRequest "https://www.wintun.net/builds/wintun-0.14.1.zip" `
-                -OutFile wintun.zip -TimeoutSec 120
-              break
-            } catch {
-              Write-Host "wintun download attempt $i failed"
-              Start-Sleep -Seconds 5
-              if ($i -eq 3) { throw }
-            }
-          }
-          Expand-Archive wintun.zip -DestinationPath wt -Force
-          Copy-Item wt/wintun/bin/amd64/wintun.dll bin/
-          Get-ChildItem bin
-
-      - name: Fetch icons
-        working-directory: src
-        shell: pwsh
-        run: |
-          for ($i = 1; $i -le 3; $i++) {
-            python fetch_icons.py
-            if ($LASTEXITCODE -eq 0) { break }
-            Write-Host "fetch_icons attempt $i failed — retrying"
-            Start-Sleep -Seconds 5
-            if ($i -eq 3) { exit 1 }
-          }
-
-      - name: Make icon
         working-directory: src
         env:
-          QT_QPA_PLATFORM: offscreen
-        run: python make_icon.py
-
-      - name: Build exe
-        working-directory: src
-        run: >
-          pyinstaller --noconfirm --clean --onefile --noconsole --uac-admin
-          --name Papion
-          --icon assets/icon.ico
-          --add-data "bin;bin"
-          --add-data "assets/icons;assets/icons"
-          main.py
-
+          GH_TOKEN: ${{ github.token }}
+        run: ./ci/build.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: Papion-windows
           path: src/dist/Papion.exe
-          if-no-files-found: error
