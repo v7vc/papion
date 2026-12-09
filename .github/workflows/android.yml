@@ -1,25 +1,39 @@
 name: Build Papion APK
-on: workflow_dispatch
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
 
 jobs:
-  apk:
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip source
-        run: unzip -q papion-android-source.zip -d src
       - uses: actions/setup-java@v4
-        with:
-          distribution: zulu
-          java-version: "17"
+        with: { distribution: temurin, java-version: "17" }
       - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
+        with: { channel: stable, cache: true }
+      - name: Create Android project
+        run: flutter create --project-name papion --org com.papion --platforms android _app
+      - name: Copy sources
+        run: |
+          rm -rf _app/lib && cp -r lib _app/lib
+          cp pubspec.yaml _app/pubspec.yaml
+          mkdir -p _app/assets && cp assets/icon.png _app/assets/icon.png
+          cp -r tools _app/tools
+      - name: Icons and patches
+        working-directory: _app
+        run: |
+          python3 tools/fetch_icons.py
+          python3 tools/patch_android.py .
       - name: Build
-        working-directory: src
-        run: bash ci/build.sh
+        working-directory: _app
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+          flutter build apk --release --split-per-abi
       - uses: actions/upload-artifact@v4
         with:
           name: Papion-apk
-          path: src/build_app/build/app/outputs/flutter-apk/*.apk
+          path: _app/build/app/outputs/flutter-apk/*.apk
